@@ -1,7 +1,7 @@
 #!/bin/bash
 # 
 
-cd /export/sunsite/users/gutenbackend/ebookconverter
+cd /export/sunsite/users/gutenbackend/ebc
 . ./.env
 
 TMP=$PRIVATE/tmp/rdf
@@ -12,7 +12,8 @@ DAYOFWEEK=$(date +"%u")
 if [ "${DAYOFWEEK}" -eq 8 ]; then
   # to run once a week, change 8 to < 7
   header ebookconverter
-  ~/.local/bin/pipenv run ebookconverter -v -v --range=1- --build=rdf --jobs=100 --pidfile=/tmp/rdfbuild.pid
+  VENV=.local/share/virtualenvs/ebc-6JkExA0l
+  ${VENV}/pipenv run ebookconverter -v -v --range=1- --build=rdf --jobs=100 --pidfile=/tmp/rdfbuild.pid
 fi
 
 cd $PUBLIC

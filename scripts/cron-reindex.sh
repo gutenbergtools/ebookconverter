@@ -12,10 +12,11 @@ STOP=$((($D+1)*$BOOKS_PER_DAY-1))
 
 echo "Invoking fileinfo for range $START to $STOP ..."
 
-cd /export/sunsite/users/gutenbackend/ebookconverter
+cd /export/sunsite/users/gutenbackend/ebc
 
 
 # This does the basic identification of files and metadata,
 for (( i=$START; i<=$STOP; i++ )); do
-  ~/.local/bin/pipenv run fileinfo $i
+  VENV=.local/share/virtualenvs/ebc-6JkExA0l
+  ${VENV}/pipenv run fileinfo $i
 done

@@ -4,7 +4,7 @@
 
 from setuptools import setup
 
-VERSION = '0.11.5'
+VERSION = '0.11.6'
 
 setup (
     name = 'ebookconverter',
@@ -22,31 +22,25 @@ setup (
         'scripts/cron-csv-catalog',
         'scripts/cron-dopush-social.sh',
         'scripts/cron-dopush.sh',
-        'scripts/cron-jekyll.sh',
-        'scripts/cron-rebuild-files.sh',
-        'scripts/cron-reindex.sh',
-        'scripts/dev-jekyll.sh',
-        'scripts/ebookconverter',
         'scripts/cron-latesttitles.sh',
         'scripts/cron-rdf-catalog',
         'scripts/cron-rebuild-files.sh',
         'scripts/cron-reindex.sh',
+        'scripts/ebookconverter',
         'scripts/fileinfo',
         'scripts/make_csv',
         'scripts/pgmarc',
-        'scripts/postbluesky',
-        'scripts/prod-jekyll.sh',
         'scripts/reload_workflow',
         'scripts/txt-tarball'
     ],
 
     install_requires = [
-        'ebookmaker>=0.13.7',
+        'ebookmaker>=0.14.7',
         'setproctitle==1.1.10',
         'requests_oauthlib>=1.2.0',
         'rdflib>=4.2.2',
         'qrcode>=6.1',
-        'libgutenberg[postgres]>=0.10.33',
+        'libgutenberg[postgres]>=0.11.3',
         'pymarc>=5.2.3',
         'tiktoken',
         'openai',
@@ -78,6 +72,9 @@ setup (
         "Development Status :: 4 - Beta",
         "Programming Language :: Python",
         "Programming Language :: Python :: 3.9",
+        "Programming Language :: Python :: 3.10",
+        "Programming Language :: Python :: 3.11",
+        "Programming Language :: Python :: 3.12",
     ],
 
     platforms = 'OS-independent'

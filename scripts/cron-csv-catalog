@@ -1,5 +1,5 @@
 #!/bin/bash
 # 
-
-cd /export/sunsite/users/gutenbackend/ebookconverter
-~/.local/bin/pipenv run make_csv
+VENV=.local/share/virtualenvs/ebc-6JkExA0l
+cd /export/sunsite/users/gutenbackend/ebc
+VENV/pipenv run make_csv
