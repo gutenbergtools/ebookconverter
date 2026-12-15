@@ -141,6 +141,8 @@ DEPENDENCIES = collections.OrderedDict((
     ('pdf.images',      ('picsdir.images', )),
     ('rst.gen',         ('picsdir.images', )),
     ('cover',           ('cover.medium',   'cover.small')),
+    ('summary',         ('txt')),
+    ('readability',     ('txt')),
 ))
 
 BUILD_ORDER = """
