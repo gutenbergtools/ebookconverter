@@ -4,7 +4,7 @@
 
 from setuptools import setup
 
-VERSION = '0.11.6'
+VERSION = '0.11.7'
 
 setup (
     name = 'ebookconverter',
@@ -46,6 +46,9 @@ setup (
         'openai',
         'anthropic',
         'textstat>=0.7,<0.8',
+        'rdflib>=7.6.0',
+        'qrcode>=8.2',
+        'sqlalchemy<2.1',
     ],
     
     package_data = {
