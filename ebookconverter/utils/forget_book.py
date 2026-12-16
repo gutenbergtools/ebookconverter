@@ -42,6 +42,7 @@ def main():
         print(f'problems forgetting book {pg_id}: {e}')
         exit()
     print(f'book {pg_id} has been successfully forgotten')
+    session.close()
 
 # boilerplate for main method
 if __name__ == '__main__':

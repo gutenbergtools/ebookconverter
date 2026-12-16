@@ -21,7 +21,7 @@ from libgutenberg import GutenbergGlobals as gg
 from libgutenberg.Logger import info, debug, warning, error, exception
 from libgutenberg.Models import File
 
-ob = GutenbergDatabase.Objectbase(False)
+ob = GutenbergDatabase.Objectbase(True)
 
 class Candidates(object):
     """ Class to get build candidates from the PG database.
@@ -57,6 +57,7 @@ class Candidates(object):
             file_.format = "%s/%s" % (file_.fk_filetypes, file_.encoding or 'unknown')
             candidates.append(file_)
 
+        session.close()
         return candidates
 
 

@@ -63,6 +63,7 @@ def check_book(ebook):
             file.diskstatus = 5 
             info("Removing from database: %s" % file.archive_path)
     session.commit()
+    session.close()
 
 
 def main():
@@ -106,6 +107,7 @@ def main():
             Logger.ebook = ebook
             debug("Checking ebook")
             check_book(ebook)
+        session.close()
 
     Logger.ebook = 0
     debug("Done AutoDelete.py")

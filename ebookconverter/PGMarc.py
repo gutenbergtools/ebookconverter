@@ -580,6 +580,7 @@ def main():
         xml_writer.close()
     elapsed = datetime.now() - start
     info(f"XML records written to {MARCXMLFILE} in {elapsed}")
+    session.close()
 
 # boilerplate for main method
 if __name__ == '__main__':
