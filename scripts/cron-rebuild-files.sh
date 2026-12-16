@@ -13,6 +13,5 @@ STOP=$(($D*$BOOKS_PER_DAY-1))
 echo "Invoking ebookconverter for range $START to $STOP ..."
 
 cd /export/sunsite/users/gutenbackend/ebc
-VENV=.local/share/virtualenvs/ebc-6JkExA0l
-${VENV}/pipenv run ebookconverter -v -v --range=$START-$STOP --build=all --jobs=20 --pidfile=/tmp/pg-cron-rebuild.pid
+~/.local/bin/pipenv run ebookconverter -v -v --range=$START-$STOP --build=all --jobs=20 --pidfile=/tmp/pg-cron-rebuild.pid
 

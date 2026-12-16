@@ -10,10 +10,8 @@
 #
 
 cd ~/ebc
-. ./.env
 
-VENV=.local/share/virtualenvs/ebc-6JkExA0l
-${VENV}/pipenv run python -m ebookconverter.PGMarc 0 80000
+~/.local/pipenv run python -m ebookconverter.PGMarc 0 90000
 
 zip -j $FEEDS/pgmarc.xml.zip $FEEDS/pgmarc.xml
 zip -j $FEEDS/pgmarc.mrc.zip $FEEDS/pgmarc.mrc

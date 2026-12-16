@@ -17,6 +17,5 @@ cd /export/sunsite/users/gutenbackend/ebc
 
 # This does the basic identification of files and metadata,
 for (( i=$START; i<=$STOP; i++ )); do
-  VENV=.local/share/virtualenvs/ebc-6JkExA0l
-  ${VENV}/pipenv run fileinfo $i
+  ~/.local/pipenv run fileinfo $i
 done
