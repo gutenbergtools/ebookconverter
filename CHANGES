@@ -1,4 +1,4 @@
-0.11.6 (December 16, 2026)
+0.11.7 (December 17, 2026)
 - added compatibility with Python up to 3.12
 - scripts cleanup
     - removed non-ebookconverter scripts
@@ -13,7 +13,8 @@
 - added ReadabilityWriter to compute a Flesch reading-ease score for a book's text and stores it as attribute 908.
 - fixed FileInfo so that it runs AutoDelete.check_book on every doPush
 - updated Claude Model id
-- close open sessions, use a pool for Candidates
+- use a pool for Candidates
+- skip rst builds; something in ebookmaker fooled ebookmaker into trying to make rst
 
 
 0.11.5 (May 9, 2026)

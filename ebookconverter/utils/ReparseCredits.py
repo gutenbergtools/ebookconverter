@@ -101,6 +101,5 @@ def main():
             dc.add_attribute(book, dc.credit, marc=508)
             session.commit()
             info(f"set credit for {book.pk} to db: {dc.credit}")
-    session.close()
     
 main()

@@ -57,7 +57,6 @@ class Candidates(object):
             file_.format = "%s/%s" % (file_.fk_filetypes, file_.encoding or 'unknown')
             candidates.append(file_)
 
-        session.close()
         return candidates
 
 

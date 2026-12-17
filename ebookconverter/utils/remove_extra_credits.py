@@ -23,5 +23,3 @@ for book in session.query(Book):
             else:
                 text = att.text
         print(f'{book.pk}: {text}')
-
-session.close()
