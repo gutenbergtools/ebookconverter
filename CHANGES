@@ -1,3 +1,22 @@
+0.11.7 (December 17, 2026)
+- added compatibility with Python up to 3.12
+- scripts cleanup
+    - removed non-ebookconverter scripts
+    - moved ad hoc utility scripts to a utilities folder
+    - standardized shebangs
+    - removed cron-rdf-catalog -> pg-static
+    - remove 2 scripts that did nothing
+- fixed an inconsequential bug in Candidates
+- moved cover builds to align with ebookmaker 
+- removed obsolete link to archives
+- update FacebookAP version to v26
+- added ReadabilityWriter to compute a Flesch reading-ease score for a book's text and stores it as attribute 908.
+- fixed FileInfo so that it runs AutoDelete.check_book on every doPush
+- updated Claude Model id
+- use a pool for Candidates
+- skip rst builds; something in ebookmaker fooled ebookmaker into trying to make rst
+
+
 0.11.5 (May 9, 2026)
 - fixed dumb bug preventing autodelete from running
 
@@ -47,7 +66,6 @@
   - dev-jekyll
   - prod-jekyll
 - updated requirements
-
 
 0.10.4 (July 17, 2025)
 - fixed packaging errors

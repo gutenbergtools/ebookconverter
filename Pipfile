@@ -4,18 +4,12 @@ verify_ssl = true
 name = "pypi"
 
 [packages]
-ebookmaker = ">=0.13.7"
-sqlalchemy = "<2.0,>=1.4.0"
-pymarc = ">=5.2.3"
-openai = ">=2.9.0"
-tiktoken = ">= 0.12.0"
-anthropic = "*"
-textstat = ">=0.7,<0.8"
 urllib3 = ">=2.6.3"
-libgutenberg = ">=0.10.35"
-ebookconverter = {file = ".", editable = true}
+shell = "*"
+psycopg2-binary = "*"
+ebookconverter = {path = ".", editable = true}
 
 [dev-packages]
 
 [requires]
-python_version = '3.9'
+python_version = "3.12"

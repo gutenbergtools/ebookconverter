@@ -36,6 +36,7 @@ def books():
                '; '.join([shelf.bookshelf for shelf in dc.bookshelves]),
               ]
         yield row
+    session.close()
 
 
 def main():

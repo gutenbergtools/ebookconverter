@@ -1,14 +1,14 @@
-#!/public/vhost/g/gutenberg/local/bin/python3.9
+#!/public/vhost/g/gutenberg/local/bin/python3
 #  -*- mode: python; indent-tabs-mode: nil; -*- coding: UTF8 -*-
 
 """
 
 ebookconverter script
 
-This script starts epubmaker.
+This script starts ebookconverter.
 
 """
 
 from ebookconverter import EbookConverter
 
-EbookConverter.main ()
+EbookConverter.main()

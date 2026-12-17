@@ -1,5 +1,0 @@
-#!/bin/bash
-# 
-
-cd /export/sunsite/users/gutenbackend/ebookconverter
-~/.local/bin/pipenv run make_csv
