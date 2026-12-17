@@ -1,13 +1,20 @@
-0.11.6 (October, 2026)
+0.11.6 (December 16, 2026)
+- added compatibility with Python up to 3.12
+- scripts cleanup
+    - removed non-ebookconverter scripts
+    - moved ad hoc utility scripts to a utilities folder
+    - standardized shebangs
+    - removed cron-rdf-catalog -> pg-static
+    - remove 2 scripts that did nothing
 - fixed an inconsequential bug in Candidates
-- moved the cover builds to align with that used for Ebookmaker to fix spurious "cover too small warnings.
 - moved cover builds to align with ebookmaker 
-    - fixes spurious "cover too small" warnings.
-    - fixes https://github.com/gutenbergtools/ebookmaker/issues/305
 - removed obsolete link to archives
 - update FacebookAP version to v26
 - added ReadabilityWriter to compute a Flesch reading-ease score for a book's text and stores it as attribute 908.
 - fixed FileInfo so that it runs AutoDelete.check_book on every doPush
+- updated Claude Model id
+- close open sessions, use a pool for Candidates
+
 
 0.11.5 (May 9, 2026)
 - fixed dumb bug preventing autodelete from running

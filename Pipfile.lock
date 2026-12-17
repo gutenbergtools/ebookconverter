@@ -54,6 +54,7 @@
                 "sha256:2e48ee864884ec4a3a34bfa8c9ab9999f688286eb714a15a43ec9d068c36557b",
                 "sha256:9803a0e11f6c962f3b0ae2ec8ba6ae45e957a146a004697a1ac1bbf16b073b3f"
             ],
+            "index": "pypi",
             "markers": "python_version >= '3.8'",
             "version": "==1.7.1"
         },
