@@ -147,7 +147,6 @@ DEPENDENCIES = collections.OrderedDict((
 
 BUILD_ORDER = """
 picsdir.images picsdir.noimages
-rst.gen
 txt.utf-8
 html.images html.noimages
 epub.noimages kindle.noimages pdf.noimages
