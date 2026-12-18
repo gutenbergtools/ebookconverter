@@ -4,7 +4,7 @@
 
 from setuptools import setup
 
-VERSION = '0.11.6'
+VERSION = '0.11.7'
 
 setup (
     name = 'ebookconverter',
@@ -19,18 +19,14 @@ setup (
     scripts = [
         'scripts/autodelete',
         'scripts/autorebuild',
-        'scripts/cron-csv-catalog',
-        'scripts/cron-dopush-social.sh',
         'scripts/cron-dopush.sh',
         'scripts/cron-latesttitles.sh',
-        'scripts/cron-rdf-catalog',
         'scripts/cron-rebuild-files.sh',
         'scripts/cron-reindex.sh',
         'scripts/ebookconverter',
         'scripts/fileinfo',
         'scripts/make_csv',
         'scripts/pgmarc',
-        'scripts/reload_workflow',
         'scripts/txt-tarball'
     ],
 
