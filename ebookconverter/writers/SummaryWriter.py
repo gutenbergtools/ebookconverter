@@ -4,7 +4,7 @@
 # Writes a short summary of a book into the database (attribute 520).
 #
 # Process per book:
-#   1. Book has a Wikipedia-based or staff-edited summary -> leave it alone.
+#   1. Book has a Wikipedia-based, staff-edited or untagged summary -> leave it alone.
 #   2. Book has no summary at all                  -> look for a Wikipedia article
 #      (stored link, else Google search validated by Claude) and use its intro.
 #   3. Otherwise (no summary and no Wikipedia hit, or an existing summary that was
@@ -107,11 +107,11 @@ class Writer (TxtWriter.Writer):
         wikis = self.get_wikis(job)
         has_wiki_note = any(marc.code == '500' and marc.text.startswith(WIKI_CAPTION) for marc in job.dc.marcs)
         if existing_summary_marc:
-            # Never touch a Wikipedia-based or staff-edited summary. The 500-note check
+            # Never touch a Wikipedia-based, staff-edited or untagged summary. The 500-note check
             # matters because older Wikipedia summaries carry LLM_TAG (see header).
             # Check the note itself, not the parsed link: non-ASCII titles don't parse.
-            if summary_type in ("WIKI", "EDITED") or has_wiki_note:
-                info ("SummaryWriter: Keeping Wikipedia-based or staff summary for %d" % id)
+            if summary_type in ("WIKI", "EDITED", "UNTAGGED") or has_wiki_note:
+                info ("SummaryWriter: Keeping Wikipedia-based, staff or untagged summary for %d" % id)
                 return
         # Only books with no summary get the Wikipedia search: for the rest it was
         # already done once, and repeating it costs Serper + Claude calls.
@@ -182,6 +182,9 @@ class Writer (TxtWriter.Writer):
                 return ['WIKI', marc]
             elif EDITED_TAG in marc.text:
                 return ['EDITED', marc]
+        # a summary without any tag has unknown origin: keep it rather than add a second one
+        if summarymarcs:
+            return ['UNTAGGED', summarymarcs[0]]
         return None, None
 
     def insert_into_pg_database(self, id, db_summary, existing_summary_marc):
