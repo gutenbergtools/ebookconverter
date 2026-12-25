@@ -323,6 +323,8 @@ class Writer (TxtWriter.Writer):
         user_message = "%s\n\n%s\n\n%s" % (
             WholeBook.user.format(title_and_author=title_and_author, pubinfo_line=pubinfo_line),
             book_content, WholeBook.after)
+        # the prompt's "first recall the book" step relies on reasoning; with none, the notes would end up in the summary
         response = openai_client.responses.create(
-            model=OPENAI_MODEL, instructions=WholeBook.system, input=user_message)
+            model=OPENAI_MODEL, instructions=WholeBook.system, input=user_message,
+            reasoning={"effort": "medium"})
         return response.output_text.strip()
