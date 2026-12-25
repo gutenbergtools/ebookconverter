@@ -75,8 +75,11 @@ class Writer (TxtWriter.Writer):
 
         textstat.set_lang(lang)
         score = textstat.flesch_reading_ease(book_content)
-        grade, description = get_readability_grade(score)
-        db_text = "Reading ease score: %.1f (%s). %s" % (score, grade, description)
+        db_text = "Reading ease score: %.1f" % score
+        # The grade and description bands are for English scores only.
+        if lang == 'en':
+            grade, description = get_readability_grade(score)
+            db_text += " (%s). %s" % (grade, description)
         self.insert_into_pg_database(id, db_text)
 
     def insert_into_pg_database(self, id, db_text):
