@@ -133,7 +133,8 @@ class Writer (TxtWriter.Writer):
             info ("SummaryWriter: Book too long for %s, Skipping Writing for %d" % (OPENAI_MODEL, id))
             return
         try:
-            content_summary = self.summarise_book(book_content, title_and_authors)
+            # the default 80-char title can end in "…" or fall back to surnames; give the model the full one
+            content_summary = self.summarise_book(book_content, job.dc.make_pretty_title(size=200))
         except Exception as unkerr:
             error ("SummaryWriter: AI Request Failed: %s" % unkerr)
             return
