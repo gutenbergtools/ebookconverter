@@ -17,7 +17,7 @@ Keep the language simple and conversational. Very short sentences, no unusual wo
 
 When writing you stay close to the actual content of the book i.e. what actually happens in the book.
 
-You avoid sweeping generalizations and vagueries.
+You avoid sweeping generalizations and vague statements.
 
 It should work a bit like a movie trailer in the sense of providing an impression of the piece without giving away spoilers.
 
