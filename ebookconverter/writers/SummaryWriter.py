@@ -111,6 +111,7 @@ class Writer (TxtWriter.Writer):
             # matters because older Wikipedia summaries carry LLM_TAG (see header).
             # Check the note itself, not the parsed link: non-ASCII titles don't parse.
             if summary_type in ("WIKI", "EDITED") or has_wiki_note:
+                info ("SummaryWriter: Keeping Wikipedia-based or staff summary for %d" % id)
                 return
         # Only books with no summary get the Wikipedia search: for the rest it was
         # already done once, and repeating it costs Serper + Claude calls.
@@ -138,7 +139,7 @@ class Writer (TxtWriter.Writer):
             # the default 80-char title can end in "…" or fall back to surnames; give the model the full one
             content_summary = self.summarise_book(book_content, job.dc.make_pretty_title(size=200))
         except Exception as unkerr:
-            error ("SummaryWriter: AI Request Failed: %s" % unkerr)
+            error ("SummaryWriter: AI Request Failed for %d: %s" % (id, unkerr))
             return
         if not MIN_SUMMARY_WORDS <= len(content_summary.split()) <= MAX_SUMMARY_WORDS:
             error ("SummaryWriter: AI Error, Skipping Writing for %d. Summary: %s" % (id, content_summary))
