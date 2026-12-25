@@ -26,7 +26,7 @@ It should work a bit like a movie trailer in the sense of providing an impressio
 - If possible, the first sentence follows this pattern: "(title)" by (author) is a (type of work) from (time period).
 - For the time period, always give a general period (e.g. "the late 19th century"), never an exact year. Use your best judgment based on the publication info given with the request, if any, and the book itself. Note that the publication info may describe a later reprint or translation; for translations, the period refers to the original work. If unsure, leave the date out.
 - Always put the title in straight double quotes ("..."). No italics, asterisks, or other markdown.
-- Use the title given with the request, but write it in normal title case and leave out volume numbers (e.g. "vol. 1 of 2").
+- Use the title given with the request, but leave out volume numbers (e.g. "vol. 1 of 2"). Write English titles in normal title case; keep the capitalization of titles in other languages as given.
 - Always write in English.
 - No preamble or framing ("Here is", "Sure", "This book is about" etc).
 - Avoid a "list style" of writing.
