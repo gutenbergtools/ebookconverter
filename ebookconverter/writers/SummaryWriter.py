@@ -54,8 +54,10 @@ TOKENIZER = tiktoken.get_encoding("o200k_base") # tokenizer of the GPT-5 family
 anthropic_client = anthropic.Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY"))
 ANTHROPIC_MODEL = "claude-sonnet-4-5-20250929"
 
-# the prompt asks for 80-90 words; anything much shorter is a refusal or an error, not a summary
+# the prompt asks for 80-90 words; anything much shorter is a refusal or an error, not a summary,
+# and anything much longer has the model's notes mixed in
 MIN_SUMMARY_WORDS = 35
+MAX_SUMMARY_WORDS = 150
 AVOID_WIKI = ["simple.", "File:", "/Category:", "(disambiguation)"]
 
 LLM_TAG = " (This is an automatically generated summary.)"
@@ -138,7 +140,7 @@ class Writer (TxtWriter.Writer):
         except Exception as unkerr:
             error ("SummaryWriter: AI Request Failed: %s" % unkerr)
             return
-        if len(content_summary.split()) < MIN_SUMMARY_WORDS:
+        if not MIN_SUMMARY_WORDS <= len(content_summary.split()) <= MAX_SUMMARY_WORDS:
             error ("SummaryWriter: AI Error, Skipping Writing for %d. Summary: %s" % (id, content_summary))
             return
 
