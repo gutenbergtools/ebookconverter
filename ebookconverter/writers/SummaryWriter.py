@@ -77,7 +77,6 @@ class Writer (TxtWriter.Writer):
         self.wiki_request_headers = {
             "User-Agent": "Project-Gutenberg-Summarizer/0.0 (https://www.gutenberg.org/)",
         }
-        self.langcode = "en"
 
     def get_wikis(self, job):
         """Return (lang, page_title) for every Wikipedia link stored in the book's 500 notes."""
@@ -98,8 +97,6 @@ class Writer (TxtWriter.Writer):
             info ("SummaryWriter: Non-Text Job, Skipping Writing for %d" % id)
             return
         self.dc = job.dc
-        if not len(job.dc.languages) == 0:
-            self.langcode = job.dc.languages[0].id
 
         summary_type, existing_summary_marc = self.get_existing_summary()
         title_and_authors = job.dc.make_pretty_title()
@@ -218,7 +215,7 @@ class Writer (TxtWriter.Writer):
 
 
     def get_wikipedia_article_summary(self, wiki_title, lang):
-        '''Extract and return summary from relevant English Wikipedia article(s).'''
+        '''Return the English Wikipedia intro of the article, or None if missing or a stub.'''
         wiki_summary_api_url = f"https://{lang}.wikipedia.org/w/api.php"
         params = {
             "format": "json",
@@ -226,7 +223,7 @@ class Writer (TxtWriter.Writer):
             "indexpageids": True,
             "redirects": True,
             "prop": "extracts|langlinks",
-            "lllang": self.langcode,
+            "lllang": "en",
             "exintro": True,
             "explaintext": True,
             "titles": unquote(wiki_title), # links store accents as %C3%A9 etc.
@@ -242,17 +239,17 @@ class Writer (TxtWriter.Writer):
         summary_res = response.json()
         page_id = summary_res["query"]["pageids"][0]
 
-        langlinks = summary_res["query"]["pages"][page_id].get("langlinks")
-        if langlinks and lang != self.langcode:
-            return self.get_wikipedia_article_summary(langlinks[0]["*"], self.langcode)
+        page = summary_res["query"]["pages"][page_id]
 
-        wiki_summary = summary_res["query"]["pages"][page_id].get("extract")
-        if wiki_summary != "" and wiki_summary != None:
+        # otherwise e.g. a French book would get a French summary: use the English version, if any
+        if lang != "en":
+            langlinks = page.get("langlinks")
+            return self.get_wikipedia_article_summary(langlinks[0]["*"], "en") if langlinks else None
+
+        # otherwise a one-line stub would become the whole summary: summarise the book text instead
+        wiki_summary = page.get("extract") or ""
+        if len(wiki_summary.split()) >= MIN_SUMMARY_WORDS:
             return wiki_summary
-
-        if lang != self.langcode:
-            return self.get_wikipedia_article_summary(wiki_title, self.langcode)
-
         return None
 
     def google_search_with_serper(self, query):
