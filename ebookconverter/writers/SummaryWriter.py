@@ -33,6 +33,7 @@ import re
 from sqlalchemy import and_
 from urllib.parse import unquote
 
+from libgutenberg.DublinCore import check_wikipedia_url
 from libgutenberg.GutenbergDatabase import DatabaseError
 from libgutenberg.Logger import exception, error, info, warning
 from libgutenberg.Models import Attribute, Book
@@ -58,13 +59,11 @@ ANTHROPIC_MODEL = "claude-sonnet-4-5-20250929"
 # and anything much longer has the model's notes mixed in
 MIN_SUMMARY_WORDS = 35
 MAX_SUMMARY_WORDS = 150
-AVOID_WIKI = ["simple.", "File:", "/Category:", "(disambiguation)"]
 
 LLM_TAG = " (This is an automatically generated summary.)"
 WIKI_TAG = " (This summary is from Wikipedia.)"
 EDITED_TAG = " (Summary by Project Gutenberg staff.)"
 WIKI_CAPTION = 'Wikipedia page about this book'
-WIKIMATCH = re.compile(r"(?ix)https?://([a-z]{2,3})\.wikipedia\.org/wiki/([/!@i^*$a-z0-9_\(\)-]+)")
 
 def is_non_text(book):
     """True for audio, images, data etc. that have no text to summarise."""
@@ -86,7 +85,7 @@ class Writer (TxtWriter.Writer):
         wikis = []
         for marc in marcnotes:
             if marc.text.startswith(WIKI_CAPTION):
-                wiki_tuple = self.check_wikipedia_url(marc.text)
+                wiki_tuple = check_wikipedia_url(marc.text)
                 if wiki_tuple:
                     wikis.append(wiki_tuple)
         return wikis
@@ -109,7 +108,7 @@ class Writer (TxtWriter.Writer):
         if existing_summary_marc:
             # Never touch a Wikipedia-based, staff-edited or untagged summary. The 500-note check
             # matters because older Wikipedia summaries carry LLM_TAG (see header).
-            # Check the note itself, not the parsed link: non-ASCII titles don't parse.
+            # Check the note itself, not the parsed link (some links are filtered out, e.g. 'sco' wikis).
             if summary_type in ("WIKI", "EDITED", "UNTAGGED") or has_wiki_note:
                 info ("SummaryWriter: Keeping Wikipedia-based, staff or untagged summary for %d" % id)
                 return
@@ -161,7 +160,7 @@ class Writer (TxtWriter.Writer):
 
             # otherwise Google for one and let Claude confirm the article is about this book
             urls = self.google_search_with_serper(title_and_authors + " wikipedia")
-            for lang, page_title in filter(None, map(self.check_wikipedia_url, urls)):
+            for lang, page_title in filter(None, map(check_wikipedia_url, urls)):
                 wiki_summary = self.get_wikipedia_article_summary(page_title, lang)
                 if wiki_summary and self.validate_with_claude(wiki_summary, title_and_authors):
                     if (lang, page_title) not in wikis:
@@ -230,7 +229,7 @@ class Writer (TxtWriter.Writer):
             "lllang": self.langcode,
             "exintro": True,
             "explaintext": True,
-            "titles": wiki_title,
+            "titles": unquote(wiki_title), # links store accents as %C3%A9 etc.
         }
 
         response = requests.get(wiki_summary_api_url, headers=self.wiki_request_headers, params=params)
@@ -275,22 +274,6 @@ class Writer (TxtWriter.Writer):
             results.append(box["link"])
         results.extend([result["link"] for result in response.json()["organic"]])
         return results
-
-    def check_wikipedia_url(self, text):
-        # the CAPTION indicates that the subject of the wikipedia entry in the book
-        
-        wiki_match = WIKIMATCH.search(text)
-        if not wiki_match:
-            return None
-        lang = wiki_match.group(1)
-        if lang in ['sco']: # some wikipedias are not trustworthy
-            return None
-        page_title = wiki_match.group(2)
-        if any(pattern in unquote(page_title) for pattern in AVOID_WIKI):
-            return None
-
-        return (lang, page_title) # return lang and wiki url title for mediawiki api
-
 
     def validate_with_claude(self, wiki_summary, title_and_authors):
         """Validate if Wikipedia summary (intro + explain) matches the book using Claude."""
