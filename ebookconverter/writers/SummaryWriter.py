@@ -250,7 +250,7 @@ class Writer (TxtWriter.Writer):
             "titles": unquote(wiki_title), # links store accents as %C3%A9 etc.
         }
 
-        response = requests.get(wiki_summary_api_url, headers=self.wiki_request_headers, params=params)
+        response = requests.get(wiki_summary_api_url, headers=self.wiki_request_headers, params=params, timeout=30)
         try:
             response.raise_for_status()
         except requests.HTTPError as httperr:
@@ -280,7 +280,8 @@ class Writer (TxtWriter.Writer):
         response = requests.post(
             "https://google.serper.dev/search",
             headers=headers,
-            json={"q": query, "num": 20}
+            json={"q": query, "num": 20},
+            timeout=30
         )
         results = []
         box = response.json().get("answerBox") # sometimes relevant wiki article is in answer box instead of search results
