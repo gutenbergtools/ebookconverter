@@ -21,9 +21,10 @@
 #   LLM_TAG    " (This is an automatically generated summary.)"  composed by AI
 #   WIKI_TAG   " (This summary is from Wikipedia.)"              taken from Wikipedia
 #   EDITED_TAG " (Summary by Project Gutenberg staff.)"          written by us
-# Caveat: WIKI_TAG is recent. Older Wikipedia-based summaries carry LLM_TAG, so the
-# reliable sign of a Wikipedia origin is a 500-field note starting with WIKI_CAPTION
-# ('Wikipedia page about this book: <url>'), which has always been written alongside.
+# Caveat: WIKI_TAG is recent. Older Wikipedia-based summaries were written by AI from the
+# article and carry LLM_TAG. Their sign is a 500-field note starting with WIKI_CAPTION
+# ('Wikipedia page about this book: <url>') plus a short text (see MAX_WIKI_BASED_WORDS):
+# some books have the note but a long, older summary made from the book text.
 
 
 import os
@@ -59,6 +60,8 @@ ANTHROPIC_MODEL = "claude-sonnet-4-5-20250929"
 # and anything much longer has the model's notes mixed in
 MIN_SUMMARY_WORDS = 35
 MAX_SUMMARY_WORDS = 150
+# older summaries made from Wikipedia have ~100 words at most (tag included), those made from the book 125+
+MAX_WIKI_BASED_WORDS = 120
 
 LLM_TAG = " (This is an automatically generated summary.)"
 WIKI_TAG = " (This summary is from Wikipedia.)"
@@ -106,7 +109,8 @@ class Writer (TxtWriter.Writer):
             # Never touch a Wikipedia-based, staff-edited or untagged summary. The 500-note check
             # matters because older Wikipedia summaries carry LLM_TAG (see header).
             # Check the note itself, not the parsed link (some links are filtered out, e.g. 'sco' wikis).
-            if summary_type in ("WIKI", "EDITED", "UNTAGGED") or has_wiki_note:
+            is_short = len(existing_summary_marc.text.split()) <= MAX_WIKI_BASED_WORDS
+            if summary_type in ("WIKI", "EDITED", "UNTAGGED") or (has_wiki_note and is_short):
                 info ("SummaryWriter: Keeping Wikipedia-based, staff or untagged summary for %d" % id)
                 return
         # Only books with no summary get the Wikipedia search: for the rest it was
@@ -202,7 +206,7 @@ class Writer (TxtWriter.Writer):
 
 
     def add_wiki_url_to_database(self, id, wiki_title, wiki_lang):
-        """Record the Wikipedia link as a 500 note; this is what later marks the summary as Wikipedia-based."""
+        """Record the Wikipedia link as a 500 note."""
         marctext = f"{WIKI_CAPTION}: https://{wiki_lang}.wikipedia.org/wiki/{wiki_title}"
         try:
             self.dc.book.attributes.append(Attribute(
