@@ -116,9 +116,11 @@ class Writer (TxtWriter.Writer):
             # Never touch a Wikipedia-based, staff-edited or untagged summary. The 500-note check
             # matters because older Wikipedia summaries carry LLM_TAG (see header).
             # Check the note itself, not the parsed link (some links are filtered out, e.g. 'sco' wikis).
-            is_short = len(existing_summary_marc.text.split()) <= MAX_WIKI_BASED_WORDS
+            word_count = len(existing_summary_marc.text.split())
+            is_short = word_count <= MAX_WIKI_BASED_WORDS
             if summary_type in ("WIKI", "EDITED", "UNTAGGED") or (has_wiki_note and is_short):
-                info ("SummaryWriter: Keeping Wikipedia-based, staff or untagged summary for %d" % id)
+                kind = "Wikipedia-based" if summary_type == "LLM" else summary_type
+                info ("SummaryWriter: kept %s summary (%d words): %d" % (kind, word_count, id))
                 return
         # Only books with no summary get the Wikipedia search: for the rest it was
         # already done once, and repeating it costs Serper + Claude calls.
@@ -153,7 +155,7 @@ class Writer (TxtWriter.Writer):
             return
 
         # updates the existing 520 row in place, or creates one if there is none
-        self.insert_into_pg_database(id, content_summary + LLM_TAG, existing_summary_marc)
+        self.insert_into_pg_database(id, content_summary + LLM_TAG, existing_summary_marc, "the book")
 
     def summarise_from_wikipedia(self, id, wikis, title_and_authors):
         """Store a Wikipedia summary from a stored link or a validated search hit; True if stored."""
@@ -163,9 +165,11 @@ class Writer (TxtWriter.Writer):
             for wiki_lang, page_title in wikis:
                 wiki_summary = self.get_wikipedia_article_summary(page_title, wiki_lang)
                 if is_long_enough_intro(wiki_summary):
-                    self.insert_into_pg_database(id, wiki_summary + WIKI_TAG, None)
+                    self.insert_into_pg_database(id, wiki_summary + WIKI_TAG, None, "Wikipedia")
                     return True
             if wikis: # searching would only find the same article again
+                # 0 words means there is no English article
+                info ("SummaryWriter: Wikipedia intro too short (%d words): %d" % (len(wiki_summary.split()), id))
                 return False
 
             # otherwise Google for one and let Claude confirm the article is about this book
@@ -176,9 +180,11 @@ class Writer (TxtWriter.Writer):
                     # the link is useful to readers even if the intro doesn't become the summary
                     self.add_wiki_url_to_database(id, page_title, lang)
                     if not is_long_enough_intro(wiki_summary):
+                        info ("SummaryWriter: Wikipedia intro too short (%d words): %d" % (len(wiki_summary.split()), id))
                         return False
-                    self.insert_into_pg_database(id, wiki_summary + WIKI_TAG, None)
+                    self.insert_into_pg_database(id, wiki_summary + WIKI_TAG, None, "Wikipedia")
                     return True
+            info ("SummaryWriter: no matching Wikipedia article: %d" % id)
         except Exception as e:
             error("SummaryWriter: Wikipedia lookup failed for %d, using book text: %s" % (id, e))
         return False
@@ -198,19 +204,19 @@ class Writer (TxtWriter.Writer):
             return ['UNTAGGED', summarymarcs[0]]
         return None, None
 
-    def insert_into_pg_database(self, id, db_summary, existing_summary_marc):
-        """Replace the text of an existing 520 row, or add a new one."""
+    def insert_into_pg_database(self, id, db_summary, existing_summary_marc, source):
+        """Replace the text of an existing 520 row, or add a new one. The source is only logged."""
         session = self.dc.get_my_session()
         try:
             if existing_summary_marc:
                 existing_summary_marc.text = db_summary
                 session.commit()
-                info ("SummaryWriter: replaced summary: %d" % id)
+                info ("SummaryWriter: replaced summary from %s: %d" % (source, id))
                 return
             self.dc.book.attributes.append(Attribute(
                 fk_attriblist=520, text=db_summary, nonfiling=0))
             session.commit()
-            info ("SummaryWriter: created summary: %d" % id)
+            info ("SummaryWriter: created summary from %s: %d" % (source, id))
 
         except DatabaseError as dberr:
             exception ('SummaryWriter: could not add summary to database: %s' % (dberr))
@@ -322,4 +328,7 @@ class Writer (TxtWriter.Writer):
         response = openai_client.responses.create(
             model=OPENAI_MODEL, instructions=WholeBook.system, input=user_message,
             reasoning={"effort": "medium"})
+        if response.usage:
+            info ("SummaryWriter: %s used %s tokens in, %s out" % (
+                OPENAI_MODEL, response.usage.input_tokens, response.usage.output_tokens))
         return response.output_text.strip()
