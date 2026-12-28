@@ -43,11 +43,12 @@ from ebookmaker.writers import TxtWriter
 from ebookmaker.parsers.boilerplate import strip_headers_from_txt
 from ebookconverter.writers.Prompts import WholeBook, WikipediaValidator
 
-from openai import OpenAI
+from openai import APIError, OpenAI
 import anthropic
 import tiktoken
 
-openai_client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"), max_retries=4)
+# calls take well under a minute; without a timeout here, a stuck one would wait 10 minutes per try
+openai_client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"), max_retries=4, timeout=180)
 OPENAI_MODEL = "gpt-6-luna"
 # Skip books longer than this (the model's context is ~1M tokens; leave room for prompt and
 # output). Very few books are affected; they keep whatever summary they already have.
@@ -329,10 +330,18 @@ class Writer (TxtWriter.Writer):
             WholeBook.user.format(title_and_author=title_and_author, pubinfo_line=pubinfo_line),
             book_content, WholeBook.after)
         # the prompt's "first recall the book" step relies on reasoning; with none, the notes would end up in the summary
-        response = openai_client.responses.create(
-            model=OPENAI_MODEL, instructions=WholeBook.system, input=user_message,
-            reasoning={"effort": "medium"})
+        # flex is half price, but can be full and is being phased out by OpenAI
+        for tier in ("flex", "default"):
+            try:
+                response = openai_client.responses.create(
+                    model=OPENAI_MODEL, instructions=WholeBook.system, input=user_message,
+                    reasoning={"effort": "medium"}, service_tier=tier)
+                break
+            except APIError as err:
+                if tier == "default":
+                    raise
+                warning ("SummaryWriter: flex tier failed, using the normal price: %s" % err)
         if response.usage:
-            info ("SummaryWriter: %s used %s tokens in, %s out" % (
-                OPENAI_MODEL, response.usage.input_tokens, response.usage.output_tokens))
+            info ("SummaryWriter: %s (%s tier) used %s tokens in, %s out" % (
+                OPENAI_MODEL, response.service_tier, response.usage.input_tokens, response.usage.output_tokens))
         return response.output_text.strip()
