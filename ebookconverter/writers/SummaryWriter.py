@@ -295,15 +295,18 @@ class Writer (TxtWriter.Writer):
         try:
             response = anthropic_client.messages.create(
                 model=ANTHROPIC_MODEL,
-                max_tokens=500,
+                max_tokens=4000, # includes the model's thinking
                 system=wiki_validator.system_prompt["content"],
                 messages=[wiki_validator.main_prompt]
             )
 
-            answer = response.content[0].text
-            verdict_match = re.search(r'VERDICT:\s*(YES|NO)', answer, re.IGNORECASE)
-            result = verdict_match and verdict_match.group(1).upper() == "YES"
-            return result
+            # newer models put a thinking block before the text
+            answer = "".join(block.text for block in response.content if block.type == "text")
+            verdict_match = re.search(r'VERDICT:\W*(YES|NO)\b', answer, re.IGNORECASE)
+            if not verdict_match:
+                warning("SummaryWriter: No verdict from %s (stop reason: %s)" % (ANTHROPIC_MODEL, response.stop_reason))
+                return False
+            return verdict_match.group(1).upper() == "YES"
         except Exception as e:
             error('SummaryWriter: ' + str(e))
             return False
