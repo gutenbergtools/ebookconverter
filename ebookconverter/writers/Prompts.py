@@ -30,6 +30,7 @@ It should work a bit like a movie trailer in the sense of providing an impressio
 - Always write in English.
 - No preamble or framing ("Here is", "Sure", "This book is about" etc).
 - Avoid a "list style" of writing.
+- If the book tells a story (e.g. a novel, tale or play), end on something specific, for example the situation the main character is in. Avoid ending on something vague and generic (e.g. "hard choices lie ahead", or a list of themes such as "love, duty and ambition").
 </rules>"""
 
     user = 'Please write an introduction text for the complete book below. Title and author: {title_and_author}{pubinfo_line}'
