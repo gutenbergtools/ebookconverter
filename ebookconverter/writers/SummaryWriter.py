@@ -6,9 +6,10 @@
 # Process per book:
 #   1. Book has a Wikipedia-based, staff-edited or untagged summary -> leave it alone.
 #   2. Book has no summary at all                  -> look for a Wikipedia article
-#      (stored link, else Google search validated by Claude) and use its intro.
-#   3. Otherwise (no summary and no Wikipedia hit, or an existing summary that was
-#      made from the book text) -> feed the entire book to a large-context model.
+#      (stored link, else Google search validated by Claude) and use its English intro
+#      if that has at least MIN_WIKI_INTRO_WORDS words.
+#   3. Otherwise (no summary and no long enough Wikipedia intro, or an existing summary that
+#      was made from the book text) -> feed the entire book to a large-context model.
 #      Books too long even for that are skipped, leaving whatever summary exists.
 # Read the prompts in Prompts.py for a better understanding of step 3.
 
@@ -60,6 +61,8 @@ ANTHROPIC_MODEL = "claude-sonnet-4-5-20250929"
 # and anything much longer has the model's notes mixed in
 MIN_SUMMARY_WORDS = 35
 MAX_SUMMARY_WORDS = 150
+# shorter Wikipedia intros probably say less about the book than a summary made from its text
+MIN_WIKI_INTRO_WORDS = 100
 # older summaries made from Wikipedia have ~100 words at most (tag included), those made from the book 125+
 MAX_WIKI_BASED_WORDS = 120
 
@@ -71,6 +74,10 @@ WIKI_CAPTION = 'Wikipedia page about this book'
 def is_non_text(book):
     """True for audio, images, data etc. that have no text to summarise."""
     return book.categories != []
+
+def is_long_enough_intro(wiki_intro):
+    """True if a Wikipedia intro is long enough to serve as the summary."""
+    return len(wiki_intro.split()) >= MIN_WIKI_INTRO_WORDS
 
 class Writer (TxtWriter.Writer):
     """ Summary Writer Class. """
@@ -118,8 +125,8 @@ class Writer (TxtWriter.Writer):
         elif self.summarise_from_wikipedia(id, wikis, title_and_authors):
             return
 
-        # Summarise from the book text: either there is no summary and no Wikipedia
-        # article, or the existing summary was made from the book text and gets redone.
+        # Summarise from the book text: either there is no summary and no long enough
+        # Wikipedia intro, or the existing summary was made from the book text and gets redone.
         try:
             # the parser was already run by our TxtWriter base class; reuse its parsed text
             parser = TxtWriter.ParserFactory.ParserFactory.parsers[job.url]
@@ -155,17 +162,21 @@ class Writer (TxtWriter.Writer):
             # a Wikipedia link already recorded in the 500 notes needs no validation
             for wiki_lang, page_title in wikis:
                 wiki_summary = self.get_wikipedia_article_summary(page_title, wiki_lang)
-                if wiki_summary:
+                if is_long_enough_intro(wiki_summary):
                     self.insert_into_pg_database(id, wiki_summary + WIKI_TAG, None)
                     return True
+            if wikis: # searching would only find the same article again
+                return False
 
             # otherwise Google for one and let Claude confirm the article is about this book
             urls = self.google_search_with_serper(title_and_authors + " wikipedia")
             for lang, page_title in filter(None, map(check_wikipedia_url, urls)):
                 wiki_summary = self.get_wikipedia_article_summary(page_title, lang)
                 if wiki_summary and self.validate_with_claude(wiki_summary, title_and_authors):
-                    if (lang, page_title) not in wikis:
-                        self.add_wiki_url_to_database(id, page_title, lang)
+                    # the link is useful to readers even if the intro doesn't become the summary
+                    self.add_wiki_url_to_database(id, page_title, lang)
+                    if not is_long_enough_intro(wiki_summary):
+                        return False
                     self.insert_into_pg_database(id, wiki_summary + WIKI_TAG, None)
                     return True
         except Exception as e:
@@ -219,7 +230,7 @@ class Writer (TxtWriter.Writer):
 
 
     def get_wikipedia_article_summary(self, wiki_title, lang):
-        '''Return the English Wikipedia intro of the article, or None if missing or a stub.'''
+        '''Return the English Wikipedia intro of the article, or '' if there is none.'''
         wiki_summary_api_url = f"https://{lang}.wikipedia.org/w/api.php"
         params = {
             "format": "json",
@@ -238,7 +249,7 @@ class Writer (TxtWriter.Writer):
             response.raise_for_status()
         except requests.HTTPError as httperr:
             error("Could not reach MediaWiki API: %s" % httperr)
-            return None
+            return ""
 
         summary_res = response.json()
         page_id = summary_res["query"]["pageids"][0]
@@ -248,13 +259,9 @@ class Writer (TxtWriter.Writer):
         # otherwise e.g. a French book would get a French summary: use the English version, if any
         if lang != "en":
             langlinks = page.get("langlinks")
-            return self.get_wikipedia_article_summary(langlinks[0]["*"], "en") if langlinks else None
+            return self.get_wikipedia_article_summary(langlinks[0]["*"], "en") if langlinks else ""
 
-        # otherwise a one-line stub would become the whole summary: summarise the book text instead
-        wiki_summary = page.get("extract") or ""
-        if len(wiki_summary.split()) >= MIN_SUMMARY_WORDS:
-            return wiki_summary
-        return None
+        return page.get("extract") or ""
 
     def google_search_with_serper(self, query):
         """Searches Google via Serper API and returns list of URLs."""
