@@ -42,6 +42,7 @@ from libgutenberg import Logger
 from libgutenberg.Logger import error
 
 from ebookmaker.CommonCode import find_candidates
+from eboomaker.FileCheck import check_file, EbookmakerBadFileException
 
 from .AutoDelete import check_book
 from .Notifier import ADDRESS_BOOK
@@ -231,6 +232,12 @@ def scan_zip(filename, ebook):
     try:
         zip_ = zipfile.ZipFile(filename)
         for member in sorted(zip_.namelist(), key=file_sort_key):
+            try:
+                check_bytes(zip_.read(member), member)
+            except EbookmakerBadFileException
+                critical(f'{member} is failing check_bytes')
+                return False
+
             if parseable_file(member):
                 if scan_header(read_string(zip_.read(member)), member, ebook):
                     return True
@@ -294,6 +301,11 @@ def scan_directory(ebook_num):
             if filename.endswith('.zip'):
                 header_found = scan_zip(filename, ebook_num)
             else:
+                try:
+                    check_file(filename)
+                except EbookmakerBadFileException
+                    critical(f'{filename} is failing check_file')
+                    return 1
                 header_found = scan_file(filename, ebook_num)
 
         store_file_in_database(ebook_num, filename, None)
