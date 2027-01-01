@@ -1,21 +1,31 @@
 #!/usr/bin/env python
 #  -*- mode: python; indent-tabs-mode: nil; -*- coding: utf-8 -*-
 
-# Generates a summary of a book using ChatGPT.
-# For short books we feed in the entire book, for long books we feed in roughly the first 35 pages.
-# wikipedia summaries are used when available.
-# This is necessary due to cost and context-size limitations.
-# Read the prompting for a better understanding of how it works.
+# Writes a short summary of a book into the database (attribute 520).
+#
+# Process per book:
+#   1. Book has a Wikipedia-based, staff-edited or untagged summary -> leave it alone.
+#   2. Book has no summary at all                  -> look for a Wikipedia article
+#      (stored link, else Google search validated by Claude) and use its English intro
+#      if that has at least MIN_WIKI_INTRO_WORDS words.
+#   3. Otherwise (no summary and no long enough Wikipedia intro, or an existing summary that
+#      was made from the book text) -> feed the entire book to a large-context model.
+#      Books too long even for that are skipped, leaving whatever summary exists.
+# Read the prompts in Prompts.py for a better understanding of step 3.
 
 # One thing to realise is that what we're looking to put on the Gutenberg page is not
 # an exhaustive summary of all the content of a book, but rathern an impression of it
 # so that users can decide whether try a book or not. Kind of like a trailer to a movie.
 # In that sense "summary" is not actually a very accurate term.
 
-# LLM_TAG = " (This is an automatically generated summary.)" denotes  a summary composed by AI.
-# WIKI_TAG = " (This summary is from Wikipedia.)" denotes a summary from Wikipedia.
-# EDITED_TAG = " (Summary by Project Gutenberg staff.)"  denotes an authored-by-us summary.
-# WIKI_CAPTION = 'Wikipedia page about this book' If appears in 500 field a wikisummary is used.
+# Provenance is encoded by a sentence appended to the stored summary text:
+#   LLM_TAG    " (This is an automatically generated summary.)"  composed by AI
+#   WIKI_TAG   " (This summary is from Wikipedia.)"              taken from Wikipedia
+#   EDITED_TAG " (Summary by Project Gutenberg staff.)"          written by us
+# Caveat: WIKI_TAG is recent. Older Wikipedia-based summaries were written by AI from the
+# article and carry LLM_TAG. Their sign is a 500-field note starting with WIKI_CAPTION
+# ('Wikipedia page about this book: <url>') plus a short text (see MAX_WIKI_BASED_WORDS):
+# some books have the note but a long, older summary made from the book text.
 
 
 import os
@@ -25,33 +35,50 @@ import re
 from sqlalchemy import and_
 from urllib.parse import unquote
 
+from libgutenberg.DublinCore import check_wikipedia_url
 from libgutenberg.GutenbergDatabase import DatabaseError
 from libgutenberg.Logger import exception, error, info, warning
 from libgutenberg.Models import Attribute, Book
 from ebookmaker.writers import TxtWriter
-from ebookconverter.writers.Prompts import BeginningBook, FullBook, WikipediaValidator
+from ebookmaker.parsers.boilerplate import strip_headers_from_txt
+from ebookconverter.writers.Prompts import WholeBook, WikipediaValidator
 
-from openai import OpenAI
-import tiktoken
+from openai import APIError, OpenAI
 import anthropic
+import tiktoken
 
-openai_client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
-OPENAI_MODEL = "gpt-5"
+# calls take well under a minute; without a timeout here, a stuck one would wait 10 minutes per try
+openai_client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"), max_retries=4, timeout=180)
+OPENAI_MODEL = "gpt-6-luna"
+# Skip books longer than this (the model's context is ~1M tokens; leave room for prompt and
+# output). Very few books are affected; they keep whatever summary they already have.
+MAX_INPUT_TOKENS = 800_000
+TOKENIZER = tiktoken.get_encoding("o200k_base") # tokenizer of the GPT-5 family
 
 anthropic_client = anthropic.Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY"))
 ANTHROPIC_MODEL = "claude-sonnet-5-5"
 
-AI_BAD = ['It appears%%', 'It seems%%', '%%no content provided%%', '%%no content has been provided%%']
-AVOID_WIKI = ["simple.", "File:", "/Category:", "(disambiguation)"]
+# the prompt asks for 80-90 words; anything much shorter is a refusal or an error, not a summary,
+# and anything much longer has the model's notes mixed in
+MIN_SUMMARY_WORDS = 35
+MAX_SUMMARY_WORDS = 150
+# shorter Wikipedia intros probably say less about the book than a summary made from its text
+MIN_WIKI_INTRO_WORDS = 100
+# older summaries made from Wikipedia have ~100 words at most (tag included), those made from the book 125+
+MAX_WIKI_BASED_WORDS = 120
 
 LLM_TAG = " (This is an automatically generated summary.)"
 WIKI_TAG = " (This summary is from Wikipedia.)"
 EDITED_TAG = " (Summary by Project Gutenberg staff.)"
 WIKI_CAPTION = 'Wikipedia page about this book'
-WIKIMATCH = re.compile(r"(?ix)https?://([a-z]{2,3})\.wikipedia\.org/wiki/([/!@i^*$a-z0-9_\(\)-]+)")
 
 def is_non_text(book):
+    """True for audio, images, data etc. that have no text to summarise."""
     return book.categories != []
+
+def is_long_enough_intro(wiki_intro):
+    """True if a Wikipedia intro is long enough to serve as the summary."""
+    return len(wiki_intro.split()) >= MIN_WIKI_INTRO_WORDS
 
 class Writer (TxtWriter.Writer):
     """ Summary Writer Class. """
@@ -61,15 +88,16 @@ class Writer (TxtWriter.Writer):
         self.wiki_request_headers = {
             "User-Agent": "Project-Gutenberg-Summarizer/0.0 (https://www.gutenberg.org/)",
         }
-        self.langcode = "en"
 
     def get_wikis(self, job):
+        """Return (lang, page_title) for every Wikipedia link stored in the book's 500 notes."""
         marcnotes = [marc for marc in job.dc.marcs if marc.code == '500']
         wikis = []
         for marc in marcnotes:
             if marc.text.startswith(WIKI_CAPTION):
-                wiki_tuple = self.check_wikipedia_url(marc.text)
-                wikis.append(wiki_tuple)
+                wiki_tuple = check_wikipedia_url(marc.text)
+                if wiki_tuple:
+                    wikis.append(wiki_tuple)
         return wikis
 
     def build(self, job):
@@ -80,49 +108,33 @@ class Writer (TxtWriter.Writer):
             info ("SummaryWriter: Non-Text Job, Skipping Writing for %d" % id)
             return
         self.dc = job.dc
-        if not len(job.dc.languages) == 0:
-            self.langcode = job.dc.languages[0].id
 
         summary_type, existing_summary_marc = self.get_existing_summary()
-        if summary_type == "EDITED": # Always keep edited summary
-            return
-        notemarcs = [marc for marc in job.dc.marcs if marc.code == '500']
-        wiki_lang = None
-        page_title = None
-        wikis = self.get_wikis(job)
-        for (wiki_lang, page_title) in wikis:
-            if wiki_lang == self.langcode or wiki_lang == "en":
-                break            
-
-        if page_title: # there was a wikipedia url in the database
-            new_wiki_summary = self.get_wikipedia_article_summary(page_title, wiki_lang)
-            if new_wiki_summary:
-                self.insert_into_pg_database(
-                    id, new_wiki_summary + WIKI_TAG, existing_summary_marc)
-                return
-        
-
-        # there is no summary. Let's search for a wikipedia article.
         title_and_authors = job.dc.make_pretty_title()
-        urls = self.google_search_with_serper(title_and_authors + " wikipedia")
-        wiki_langs_and_titles = list(filter(None, map(self.check_wikipedia_url, urls)))
-        for lang, page_title in wiki_langs_and_titles:
-            wiki_summary = self.get_wikipedia_article_summary(page_title, lang)
-            if wiki_summary == None:
-                continue
-            if self.validate_with_claude(wiki_summary, title_and_authors):
-                if (lang, page_title) not in wikis:
-                    self.add_wiki_url_to_database(id, page_title, lang)
-                self.insert_into_pg_database(
-                    id, wiki_summary + WIKI_TAG, existing_summary_marc)
+        wikis = self.get_wikis(job)
+        has_wiki_note = any(marc.code == '500' and marc.text.startswith(WIKI_CAPTION) for marc in job.dc.marcs)
+        if existing_summary_marc:
+            # Never touch a Wikipedia-based, staff-edited or untagged summary. The 500-note check
+            # matters because older Wikipedia summaries carry LLM_TAG (see header).
+            # Check the note itself, not the parsed link (some links are filtered out, e.g. 'sco' wikis).
+            word_count = len(existing_summary_marc.text.split())
+            is_short = word_count <= MAX_WIKI_BASED_WORDS
+            if summary_type in ("WIKI", "EDITED", "UNTAGGED") or (has_wiki_note and is_short):
+                kind = "Wikipedia-based" if summary_type == "LLM" else summary_type
+                info ("SummaryWriter: kept %s summary (%d words): %d" % (kind, word_count, id))
                 return
+        # Only books with no summary get the Wikipedia search: for the rest it was
+        # already done once, and repeating it costs Serper + Claude calls.
+        elif self.summarise_from_wikipedia(id, wikis, title_and_authors):
+            return
 
-        # There is no summary or wikipedia article about the book
-        # use LLM to summarize book via content
+        # Summarise from the book text: either there is no summary and no long enough
+        # Wikipedia intro, or the existing summary was made from the book text and gets redone.
         try:
-            # this should get the cached parser from our inherited TxtWriter
+            # the parser was already run by our TxtWriter base class; reuse its parsed text
             parser = TxtWriter.ParserFactory.ParserFactory.parsers[job.url]
-            book_content = self.remove_gutenberg_wrapper(parser.unicode_content())
+            # drop the Project Gutenberg license header/footer before feeding the model
+            book_content, _, _ = strip_headers_from_txt(parser.unicode_content())
 
         except KeyError as kerr:
             error ("SummaryWriter: Couldn't Access Text: %s" % kerr)
@@ -130,19 +142,56 @@ class Writer (TxtWriter.Writer):
         except UnicodeError as uerr:
             error ("SummaryWriter: Bad Text Content: %s" % uerr)
             return
-        try:
-            content_summary = self.summarise_book(book_content, title_and_authors)
-        except Exception as unkerr:
-            error ("SummaryWriter: AI Request Failed: %s" % unkerr)
+        if len(TOKENIZER.encode(book_content, disallowed_special=())) > MAX_INPUT_TOKENS:
+            info ("SummaryWriter: Book too long for %s, Skipping Writing for %d" % (OPENAI_MODEL, id))
             return
-        for sign in AI_BAD:
-            if sign in content_summary:
-                error ("SummaryWriter: AI Error, Skipping Writing for %d. Summary: %s" % (id, content_summary))
-                return
+        try:
+            # the default 80-char title can end in "…" or fall back to surnames; give the model the full one
+            content_summary = self.summarise_book(book_content, job.dc.make_pretty_title(size=200))
+        except Exception as unkerr:
+            error ("SummaryWriter: AI Request Failed for %d: %s" % (id, unkerr))
+            return
+        if not MIN_SUMMARY_WORDS <= len(content_summary.split()) <= MAX_SUMMARY_WORDS:
+            error ("SummaryWriter: AI Error, Skipping Writing for %d. Summary: %s" % (id, content_summary))
+            return
 
-        self.insert_into_pg_database(id, content_summary + LLM_TAG, existing_summary_marc)
+        # updates the existing 520 row in place, or creates one if there is none
+        self.insert_into_pg_database(id, content_summary + LLM_TAG, existing_summary_marc, "the book")
+
+    def summarise_from_wikipedia(self, id, wikis, title_and_authors):
+        """Store a Wikipedia summary from a stored link or a validated search hit; True if stored."""
+        # any failure here (network, Serper, Wikipedia API) falls through to the LLM summary
+        try:
+            # a Wikipedia link already recorded in the 500 notes needs no validation
+            for wiki_lang, page_title in wikis:
+                wiki_summary = self.get_wikipedia_article_summary(page_title, wiki_lang)
+                if is_long_enough_intro(wiki_summary):
+                    self.insert_into_pg_database(id, wiki_summary + WIKI_TAG, None, "Wikipedia")
+                    return True
+            if wikis: # searching would only find the same article again
+                # 0 words means there is no English article
+                info ("SummaryWriter: Wikipedia intro too short (%d words): %d" % (len(wiki_summary.split()), id))
+                return False
+
+            # otherwise Google for one and let Claude confirm the article is about this book
+            urls = self.google_search_with_serper(title_and_authors + " wikipedia")
+            for lang, page_title in filter(None, map(check_wikipedia_url, urls)):
+                wiki_summary = self.get_wikipedia_article_summary(page_title, lang)
+                if wiki_summary and self.validate_with_claude(wiki_summary, title_and_authors):
+                    # the link is useful to readers even if the intro doesn't become the summary
+                    self.add_wiki_url_to_database(id, page_title, lang)
+                    if not is_long_enough_intro(wiki_summary):
+                        info ("SummaryWriter: Wikipedia intro too short (%d words): %d" % (len(wiki_summary.split()), id))
+                        return False
+                    self.insert_into_pg_database(id, wiki_summary + WIKI_TAG, None, "Wikipedia")
+                    return True
+            info ("SummaryWriter: no matching Wikipedia article: %d" % id)
+        except Exception as e:
+            error("SummaryWriter: Wikipedia lookup failed for %d, using book text: %s" % (id, e))
+        return False
 
     def get_existing_summary(self):
+        """Return (provenance, 520 row) of the stored summary, or (None, None) if there is none."""
         summarymarcs = [marc for marc in self.dc.book.attributes if marc.fk_attriblist == 520]
         for marc in summarymarcs:
             if LLM_TAG in marc.text:
@@ -151,27 +200,31 @@ class Writer (TxtWriter.Writer):
                 return ['WIKI', marc]
             elif EDITED_TAG in marc.text:
                 return ['EDITED', marc]
+        # a summary without any tag has unknown origin: keep it rather than add a second one
+        if summarymarcs:
+            return ['UNTAGGED', summarymarcs[0]]
         return None, None
 
-    def insert_into_pg_database(self, id, db_summary, existing_summary_marc):
+    def insert_into_pg_database(self, id, db_summary, existing_summary_marc, source):
+        """Replace the text of an existing 520 row, or add a new one. The source is only logged."""
         session = self.dc.get_my_session()
         try:
             if existing_summary_marc:
                 existing_summary_marc.text = db_summary
                 session.commit()
-                info ("SummaryWriter: replaced summary: %d" % id)
+                info ("SummaryWriter: replaced summary from %s: %d" % (source, id))
                 return
             self.dc.book.attributes.append(Attribute(
                 fk_attriblist=520, text=db_summary, nonfiling=0))
             session.commit()
-            info ("SummaryWriter: created summary: %d" % id)
+            info ("SummaryWriter: created summary from %s: %d" % (source, id))
 
         except DatabaseError as dberr:
             exception ('SummaryWriter: could not add summary to database: %s' % (dberr))
 
 
     def add_wiki_url_to_database(self, id, wiki_title, wiki_lang):
-        # we've already checked for a wikipedia url, and didn't find one
+        """Record the Wikipedia link as a 500 note."""
         marctext = f"{WIKI_CAPTION}: https://{wiki_lang}.wikipedia.org/wiki/{wiki_title}"
         try:
             self.dc.book.attributes.append(Attribute(
@@ -184,7 +237,7 @@ class Writer (TxtWriter.Writer):
 
 
     def get_wikipedia_article_summary(self, wiki_title, lang):
-        '''Extract and return summary from relevant English Wikipedia article(s).'''
+        '''Return the English Wikipedia intro of the article, or '' if there is none.'''
         wiki_summary_api_url = f"https://{lang}.wikipedia.org/w/api.php"
         params = {
             "format": "json",
@@ -192,34 +245,30 @@ class Writer (TxtWriter.Writer):
             "indexpageids": True,
             "redirects": True,
             "prop": "extracts|langlinks",
-            "lllang": self.langcode,
+            "lllang": "en",
             "exintro": True,
             "explaintext": True,
-            "titles": wiki_title,
+            "titles": unquote(wiki_title), # links store accents as %C3%A9 etc.
         }
 
-        response = requests.get(wiki_summary_api_url, headers=self.wiki_request_headers, params=params)
+        response = requests.get(wiki_summary_api_url, headers=self.wiki_request_headers, params=params, timeout=30)
         try:
             response.raise_for_status()
         except requests.HTTPError as httperr:
             error("Could not reach MediaWiki API: %s" % httperr)
-            return None
+            return ""
 
         summary_res = response.json()
         page_id = summary_res["query"]["pageids"][0]
 
-        langlinks = summary_res["query"]["pages"][page_id].get("langlinks")
-        if langlinks and lang != self.langcode:
-            return self.get_wikipedia_article_summary(langlinks[0]["*"], self.langcode)
+        page = summary_res["query"]["pages"][page_id]
 
-        wiki_summary = summary_res["query"]["pages"][page_id].get("extract")
-        if wiki_summary != "" and wiki_summary != None:
-            return wiki_summary
+        # otherwise e.g. a French book would get a French summary: use the English version, if any
+        if lang != "en":
+            langlinks = page.get("langlinks")
+            return self.get_wikipedia_article_summary(langlinks[0]["*"], "en") if langlinks else ""
 
-        if lang != self.langcode:
-            return self.get_wikipedia_article_summary(wiki_title, self.langcode)
-
-        return None
+        return page.get("extract") or ""
 
     def google_search_with_serper(self, query):
         """Searches Google via Serper API and returns list of URLs."""
@@ -232,7 +281,8 @@ class Writer (TxtWriter.Writer):
         response = requests.post(
             "https://google.serper.dev/search",
             headers=headers,
-            json={"q": query, "num": 20}
+            json={"q": query, "num": 20},
+            timeout=30
         )
         results = []
         box = response.json().get("answerBox") # sometimes relevant wiki article is in answer box instead of search results
@@ -241,106 +291,57 @@ class Writer (TxtWriter.Writer):
         results.extend([result["link"] for result in response.json()["organic"]])
         return results
 
-    def check_wikipedia_url(self, text):
-        # the CAPTION indicates that the subject of the wikipedia entry in the book
-        
-        wiki_match = WIKIMATCH.search(text)
-        if not wiki_match:
-            return None
-        lang = wiki_match.group(1)
-        if lang in ['sco']: # some wikipedias are not trustworthy
-            return None
-        page_title = wiki_match.group(2)
-        if any(pattern in unquote(page_title) for pattern in AVOID_WIKI):
-            return None
-
-        return (lang, page_title) # return lang and wiki url title for mediawiki api
-
-
     def validate_with_claude(self, wiki_summary, title_and_authors):
         """Validate if Wikipedia summary (intro + explain) matches the book using Claude."""
         wiki_validator = WikipediaValidator(wiki_summary, title_and_authors)
         try:
             response = anthropic_client.messages.create(
                 model=ANTHROPIC_MODEL,
-                max_tokens=500,
+                max_tokens=4000, # includes the model's thinking
                 system=wiki_validator.system_prompt["content"],
                 messages=[wiki_validator.main_prompt]
             )
 
-            answer = response.content[0].text
-            verdict_match = re.search(r'VERDICT:\s*(YES|NO)', answer, re.IGNORECASE)
-            result = verdict_match and verdict_match.group(1).upper() == "YES"
-            return result
+            # newer models put a thinking block before the text
+            answer = "".join(block.text for block in response.content if block.type == "text")
+            verdict_match = re.search(r'VERDICT:\W*(YES|NO)\b', answer, re.IGNORECASE)
+            if not verdict_match:
+                warning("SummaryWriter: No verdict from %s (stop reason: %s)" % (ANTHROPIC_MODEL, response.stop_reason))
+                return False
+            return verdict_match.group(1).upper() == "YES"
         except Exception as e:
-            error('SummaryWriter: ' + e)
+            error('SummaryWriter: ' + str(e))
             return False
 
-    def count_tokens(self, text, encoding_name='cl100k_base'):
-        """Count the number of tokens in a text."""
-        encoding = tiktoken.get_encoding(encoding_name)
-        return len(encoding.encode(text))
+    def get_pubinfo(self):
+        """Catalog publication info (MARC 260, never PG's release date), or '' if missing or malformed."""
+        try:
+            return str(self.dc.pubinfo).strip()
+        except Exception as e:
+            warning("SummaryWriter: Ignoring malformed publication info: %s" % e)
+            return ""
 
-
-    def get_first_chunk(self, text, max_token_size, encoding_name="cl100k_base"):
-        """Extract first chunk of text up to max_token_size tokens."""
-        encoding = tiktoken.get_encoding(encoding_name)
-        tokens = encoding.encode(text)
-        first_chunk_tokens = tokens[:max_token_size]
-        return encoding.decode(first_chunk_tokens)
-
-
-    def summarise_beginning_of_book(self, title_and_author, text):
-        """Generate two-paragraph summary from book's opening portion using GPT. To be used for long books."""
-        system_prompt = BeginningBook.system_prompt
-
-        user_instruction = BeginningBook.main_prompt(title_and_author)
-        assistant_reply = BeginningBook.assistant_reply
-        book_content = {"role": "user", "content": f"START OF BOOK BEGINNING: \n{text}\nEND OF BOOK BEGINNING"}
-
-        messages = [system_prompt, user_instruction, assistant_reply, book_content]
-        response = openai_client.chat.completions.create(model=OPENAI_MODEL, messages=messages)
-        return response.choices[0].message.content
-
-
-    def summarise_entire_book(self, title_and_author, text):
-        """Generate two-paragraph summary from entire book using GPT. To be used for short books."""
-        system_prompt = FullBook.system_prompt
-
-        user_instruction = FullBook.main_prompt(title_and_author)
-
-        assistant_reply = FullBook.assistant_reply
-        book_content = {"role": "user", "content": f"START OF BOOK: \n{text}\nEND OF BOOK"}
-
-        messages = [system_prompt, user_instruction, assistant_reply, book_content]
-        response = openai_client.chat.completions.create(model=OPENAI_MODEL, messages=messages)
-        return response.choices[0].message.content
-
-    def remove_gutenberg_wrapper(self, text):
-        """Remove Gutenberg header and footer from book text."""
-        lines = text.split('\n')
-        start_index = 0
-        end_index = len(lines)
-
-        for i, line in enumerate(lines):
-            if line.startswith("*** START OF"):
-                start_index = i + 1
-            elif line.startswith("*** END OF"):
-                end_index = i
+    def summarise_book(self, book_content, title_and_author):
+        """Generate a summary of the entire book using the WholeBook prompt."""
+        pubinfo = self.get_pubinfo()
+        pubinfo_line = ". Publication info: %s" % pubinfo if pubinfo else ""
+        # one user message: instructions, then the whole book, then a closing reminder
+        user_message = "%s\n\n%s\n\n%s" % (
+            WholeBook.user.format(title_and_author=title_and_author, pubinfo_line=pubinfo_line),
+            book_content, WholeBook.after)
+        # the prompt's "first recall the book" step relies on reasoning; with none, the notes would end up in the summary
+        # flex is half price, but can be full and is being phased out by OpenAI
+        for tier in ("flex", "default"):
+            try:
+                response = openai_client.responses.create(
+                    model=OPENAI_MODEL, instructions=WholeBook.system, input=user_message,
+                    reasoning={"effort": "medium"}, service_tier=tier)
                 break
-
-        return '\n'.join(lines[start_index:end_index]).strip()
-
-
-    def summarise_book(self, book_content, title):
-        """Generate formatted summary for book, using full text or opening portion based on length."""
-        chunk_size = 24000
-        print("Summarising:", title)
-
-        if self.count_tokens(book_content) > chunk_size:
-            beginning_of_book = self.get_first_chunk(book_content, chunk_size)
-            summary = self.summarise_beginning_of_book(title, beginning_of_book)
-        else:
-            summary = self.summarise_entire_book(title, book_content)
-
-        return summary
+            except APIError as err:
+                if tier == "default":
+                    raise
+                warning ("SummaryWriter: flex tier failed, using the normal price: %s" % err)
+        if response.usage:
+            info ("SummaryWriter: %s (%s tier) used %s tokens in, %s out" % (
+                OPENAI_MODEL, response.service_tier, response.usage.input_tokens, response.usage.output_tokens))
+        return response.output_text.strip()
