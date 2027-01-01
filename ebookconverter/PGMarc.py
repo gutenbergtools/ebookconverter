@@ -123,6 +123,17 @@ def book_record(dc):
  
     ###### Deal with attributes.
 
+    if dc.isbn:
+
+        field020 = pymarc.Field(
+            tag='020',
+            indicators=[' ', ' '],
+            subfields=[
+                Subfield(code='a', value=dc.isbn),
+                ]
+            )
+        record.add_ordered_field(field020)
+
     for att in dc.book.attributes:
 
         if att.fk_attriblist == 10:
@@ -135,18 +146,6 @@ def book_record(dc):
                     ]
                 )
             record.add_ordered_field(field010)
-
-
-        if att.fk_attriblist == 20:
-
-            field020 = pymarc.Field(
-                tag='020',
-                indicators=[' ', ' '],
-                subfields=[
-                    Subfield(code='a', value=str(att.text)),
-                    ]
-                )
-            record.add_ordered_field(field020)
 
         if att.fk_attriblist == 240:
 
