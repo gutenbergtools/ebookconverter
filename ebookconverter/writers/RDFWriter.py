@@ -116,6 +116,8 @@ class Writer (writers.BaseWriter):
 
         book = Literal (RNS.ebook[str (dc.project_gutenberg_id)])
         self.append (book, RNS.rdf.type, RNS.pgterms.ebook)
+        if dc.isbn:
+            self.append (book, RNS.dcterms.identifier, Literal (f'ISBN:{dc.isbn}'))
 
 
         # publisher, copyright and release date
@@ -156,7 +158,6 @@ class Writer (writers.BaseWriter):
                 self.append (book, RNS.dcterms.creator, a)
             else:
                 self.append (book, RNS.marcrel[str (author.marcrel)], a)
-
 
         # titles, notes
 
