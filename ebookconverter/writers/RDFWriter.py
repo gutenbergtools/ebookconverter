@@ -29,6 +29,9 @@ for (_prefix, _uri) in gg.NSMAP.items ():
 
 EXPORTED_NAMESPACES = 'cc dcam dcterms marcrel pgterms rdf rdfs'.split ()
 
+# MARC local fields (9XX) we keep internal and do not publish in the RDF.
+NON_PUBLIC = {'904', '905'}
+
 rdflib.term.bind (NSURI.dcterms.IMT, gg.DCIMT)
 
 
@@ -166,6 +169,8 @@ class Writer (writers.BaseWriter):
             }
 
         for marc in dc.marcs:
+            if marc.code.strip() in NON_PUBLIC:
+                continue
             try:
                 pred = marc2dc[marc.code]
                 self.append (book, pred, Literal (marc.text))
