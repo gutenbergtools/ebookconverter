@@ -1,3 +1,10 @@
+0.11.8 (January 1, 2027)
+- change number of ebooks built per day to 2700
+- add isbn to MARC
+    - stop using db ISBNs - ther was only 1!
+- add isbn to rdf
+- omit 904 and 905 attributes from rdf
+
 0.11.7 (December 17, 2026)
 - added compatibility with Python up to 3.12
 - scripts cleanup
